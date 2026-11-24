@@ -1,0 +1,24 @@
+# Manifiesto de la app de Slack "monitorasir".
+# Pégalo en https://api.slack.com/apps/A0CG6JR5LH1/app-manifest (pestaña YAML) y pulsa Save.
+display_information:
+  name: monitorasir
+  description: Monitorización de servidores (Prometheus + Grafana + n8n)
+  background_color: "#2c2d30"
+features:
+  bot_user:
+    display_name: monitorasir
+    always_online: true
+  slash_commands:
+    - command: /monitor
+      description: Estado de servidores y alertas
+oauth_config:
+  scopes:
+    bot:
+      - channels:history
+      - chat:write
+      - chat:write.public
+      - commands
+settings:
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true

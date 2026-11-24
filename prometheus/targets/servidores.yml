@@ -1,0 +1,11 @@
+# Añade aquí cada servidor con node_exporter instalado (puerto 9100).
+# Ejemplo:
+# - targets: ["192.168.1.50:9100"]
+#   labels:
+#     instance_name: web-01
+#     entorno: produccion
+
+- targets: ["node-exporter:9100"]
+  labels:
+    instance_name: monitor-local
+    entorno: local

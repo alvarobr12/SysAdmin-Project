@@ -1,0 +1,30 @@
+# Webs y servicios a vigilar (se comprueban cada 60 s).
+#   modulo: http_2xx    -> web (también comprueba el certificado SSL si es https)
+#           tcp_connect -> puerto TCP abierto, p. ej. "192.168.48.50:3306"
+#           icmp        -> responde a ping, p. ej. "192.168.48.50"
+# Guarda el archivo y Prometheus lo recarga solo en ~30 s.
+
+# --- Red ---
+- targets: ["192.168.48.1"]
+  labels: { modulo: icmp, instance_name: router, entorno: red }
+- targets: ["1.1.1.1"]
+  labels: { modulo: icmp, instance_name: internet, entorno: red }
+
+# --- Servicios de este equipo ---
+- targets: ["http://192.168.48.165:3000/api/health"]
+  labels: { modulo: http_2xx, instance_name: grafana, entorno: monitorizacion }
+- targets: ["http://192.168.48.165:9090/-/healthy"]
+  labels: { modulo: http_2xx, instance_name: prometheus, entorno: monitorizacion }
+- targets: ["http://192.168.48.165:9093/-/healthy"]
+  labels: { modulo: http_2xx, instance_name: alertmanager, entorno: monitorizacion }
+- targets: ["http://192.168.48.165:5678/healthz"]
+  labels: { modulo: http_2xx, instance_name: n8n, entorno: monitorizacion }
+- targets: ["http://192.168.48.165:9000"]
+  labels: { modulo: http_2xx, instance_name: portainer, entorno: local }
+# Oracle solo escucha en 127.0.0.1: se vigila como contenedor (alerta ContenedorParado)
+
+# --- Añade aquí tus webs y otros equipos ---
+# - targets: ["https://mi-web.com"]
+#   labels: { modulo: http_2xx, instance_name: mi-web, entorno: produccion }
+# - targets: ["192.168.48.50:22"]
+#   labels: { modulo: tcp_connect, instance_name: ubuntu-ssh, entorno: local }

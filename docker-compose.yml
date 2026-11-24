@@ -1,0 +1,220 @@
+name: monitorasir
+
+x-n8n-env: &n8n-env
+  GENERIC_TIMEZONE: ${N8N_TIMEZONE:-Europe/Madrid}
+  TZ: ${N8N_TIMEZONE:-Europe/Madrid}
+  N8N_SECURE_COOKIE: "false"
+  N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+  N8N_DIAGNOSTICS_ENABLED: "false"
+  N8N_METRICS: "true"
+  N8N_METRICS_INCLUDE_MESSAGE_EVENT_BUS_METRICS: "true"
+  N8N_METRICS_INCLUDE_WORKFLOW_ID_LABEL: "true"
+  NODE_FUNCTION_ALLOW_BUILTIN: crypto,fs,querystring
+  NODE_FUNCTION_ALLOW_EXTERNAL: ssh2,pg
+  # Slack
+  SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+  SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
+  SLACK_API_URL: ${SLACK_API_URL:-https://slack.com/api}
+  SLACK_CANAL_ALERTAS: ${SLACK_CANAL_ALERTAS:-#alertas}
+  SLACK_CANAL_CRITICAS: ${SLACK_CANAL_CRITICAS:-#alertas-criticas}
+  # Comportamiento
+  ESCALADO_MINUTOS: ${ESCALADO_MINUTOS:-15}
+  AUTOHEAL_CONTAINERS: ${AUTOHEAL_CONTAINERS:-}
+  INSTANCIA_LOCAL: ${INSTANCIA_LOCAL:-node-exporter:9100}
+  # IA
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  OPENROUTER_API_URL: ${OPENROUTER_API_URL:-https://openrouter.ai/api/v1}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ANTHROPIC_API_URL: ${ANTHROPIC_API_URL:-https://api.anthropic.com}
+  IA_MODELO: ${IA_MODELO:-anthropic/claude-opus-5.5}
+  IA_AUTO_CRITICAS: ${IA_AUTO_CRITICAS:-true}
+  # SSH
+  SSH_USUARIO: ${SSH_USUARIO:-monitorasir}
+  SSH_PUERTO: ${SSH_PUERTO:-22}
+  SSH_CLAVE: /ssh/id_ed25519
+  # Servicios internos
+  GRAFANA_URL: ${GRAFANA_URL:-http://localhost:3000}
+  ALERTMANAGER_PUBLIC_URL: ${ALERTMANAGER_PUBLIC_URL:-http://localhost:9093}
+  PROMETHEUS_URL: http://prometheus:9090
+  ALERTMANAGER_URL: http://alertmanager:9093
+  DOCKER_API_URL: http://docker-proxy:2375
+  DB_HOST: incidencias-db
+  DB_NAME: incidencias
+  DB_USER: monitor
+  DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks: [monitoring]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: alertmanager
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "9093:9093"
+    networks: [monitoring]
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_DEFAULT_LOCALE=es-ES
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on: [prometheus, incidencias-db]
+    networks: [monitoring]
+
+  # Métricas del propio servidor donde corre el stack
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: node-exporter
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|run/user|var/lib/docker/.+)($|/)
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    ports:
+      - "9100:9100"
+    networks: [monitoring]
+
+  # Métricas de los contenedores Docker
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.54.1
+    container_name: cadvisor
+    restart: unless-stopped
+    # Solo contenedores Docker y solo las métricas que usan los dashboards (CPU, RAM, red)
+    command:
+      - --housekeeping_interval=30s
+      - --docker_only=true
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+      - --disable_metrics=percpu,sched,tcp,udp,disk,diskIO,hugetlb,referenced_memory,cpu_topology,resctrl,process,advtcp,cpuset,memory_numa,oom_event
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    ports:
+      - "8080:8080"
+    networks: [monitoring]
+
+  # Comprobación de webs y servicios (HTTP, SSL, TCP, ping)
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.27.0
+    container_name: blackbox-exporter
+    restart: unless-stopped
+    command: [--config.file=/etc/blackbox/blackbox.yml]
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+    cap_add: [NET_RAW]
+    networks: [monitoring]
+
+  # Histórico de incidencias (lo escribe n8n, lo muestra Grafana)
+  incidencias-db:
+    image: postgres:17-alpine
+    container_name: incidencias-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=incidencias
+      - POSTGRES_USER=monitor
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - incidencias_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitor -d incidencias"]
+      interval: 10s
+      retries: 5
+    networks: [monitoring]
+
+  # Automatización: Slack, escalado, auto-reparación, IA, informes
+  n8n:
+    image: n8nio/n8n:1.110.1
+    container_name: n8n
+    restart: unless-stopped
+    environment: *n8n-env
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+      - ./ssh:/ssh:ro
+    ports:
+      - "5678:5678"
+    depends_on:
+      docker-proxy: { condition: service_started }
+      incidencias-db: { condition: service_healthy }
+    networks: [monitoring]
+
+  # Acceso restringido a Docker para n8n: listar/reiniciar contenedores y limpiar
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: docker-proxy
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - IMAGES=1
+      - POST=1
+      - ALLOW_RESTARTS=1
+      - BUILD=1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [monitoring]
+
+  # Conector Slack (Socket Mode): recibe botones y /monitor sin exponer nada a internet
+  slack-socket:
+    image: n8nio/n8n:1.110.1
+    container_name: slack-socket
+    restart: unless-stopped
+    entrypoint: ["node", "/app/socket-mode.js"]
+    environment:
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
+      SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
+      SLACK_API_URL: ${SLACK_API_URL:-https://slack.com/api}
+      N8N_SLACK_URL: http://n8n:5678/webhook/slack
+    volumes:
+      - ./slack/socket-mode.js:/app/socket-mode.js:ro
+    depends_on: [n8n]
+    networks: [monitoring]
+
+volumes:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:
+  n8n_data:
+  incidencias_data:
+
+networks:
+  monitoring:

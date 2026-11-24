@@ -1,0 +1,98 @@
+groups:
+  - name: servidores
+    rules:
+      - alert: ServidorCaido
+        expr: up{job="node"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Servidor {{ $labels.instance_name }} caído"
+          description: "{{ $labels.instance }} no responde desde hace más de 1 minuto."
+
+      - alert: CPUAlta
+        expr: 100 - (avg by (instance, instance_name) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU alta en {{ $labels.instance_name }}"
+          description: "Uso de CPU al {{ $value | printf \"%.1f\" }}% durante 5 minutos."
+
+      - alert: MemoriaAlta
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Memoria alta en {{ $labels.instance_name }}"
+          description: "Uso de RAM al {{ $value | printf \"%.1f\" }}%."
+
+      - alert: DiscoCasiLleno
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs",mountpoint!~"/(snap|var/snap|run)(/.*)?"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs",mountpoint!~"/(snap|var/snap|run)(/.*)?"}) * 100 > 85
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disco casi lleno en {{ $labels.instance_name }}"
+          description: "{{ $labels.mountpoint }} al {{ $value | printf \"%.1f\" }}%."
+
+      - alert: CargaAlta
+        expr: node_load5 / count without (cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Carga alta en {{ $labels.instance_name }}"
+          description: "Load5 por núcleo = {{ $value | printf \"%.2f\" }}."
+
+  - name: servicios
+    rules:
+      - alert: ServicioCaido
+        expr: node_systemd_unit_state{state=~"failed|inactive"} == 1
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Servicio {{ $labels.name }} caído en {{ $labels.instance_name }}"
+          description: "El servicio systemd {{ $labels.name }} está en estado {{ $labels.state }}."
+
+  - name: contenedores
+    rules:
+      # Contenedores importantes que no son de este proyecto: avisa si dejan de ejecutarse
+      - alert: ContenedorParado
+        expr: |
+          absent(container_last_seen{name="oracle-26ai"})
+          or absent(container_last_seen{name="portainer"})
+        for: 2m
+        labels: { severity: critical, instance: "node-exporter:9100", instance_name: monitor-local }
+        annotations:
+          summary: "El contenedor {{ $labels.name }} no está en ejecución"
+          description: "cAdvisor no ve el contenedor {{ $labels.name }} desde hace 2 minutos. Revisa: docker ps -a"
+
+  - name: webs
+    rules:
+      - alert: WebCaida
+        expr: probe_success{job="blackbox"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} no responde"
+          description: "La comprobación {{ $labels.modulo }} de {{ $labels.instance }} falla desde hace 2 minutos."
+
+      - alert: WebLenta
+        expr: probe_duration_seconds{job="blackbox"} > 3
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }} responde lento"
+          description: "Tarda {{ $value | printf \"%.1f\" }} s en responder."
+
+      - alert: CertificadoSSLCaduca
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox"} - time()) / 86400 < 14
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "El certificado SSL de {{ $labels.instance }} caduca pronto"
+          description: "Caduca en {{ $value | printf \"%.0f\" }} días."
+
+      - alert: CertificadoSSLCaducado
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox"} - time()) < 0
+        labels: { severity: critical }
+        annotations:
+          summary: "El certificado SSL de {{ $labels.instance }} HA CADUCADO"
+          description: "Los navegadores mostrarán un error de seguridad."
