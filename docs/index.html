@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>monitorasir — Monitorización de servidores con alertas inteligentes</title>
+<meta name="description" content="Prometheus + Grafana + Alertmanager + n8n + Slack + IA: monitorización, alertas y auto-reparación de servidores y webs.">
+<style>
+  :root {
+    --bg: #0b1020; --bg2: #111830; --card: #151d38; --line: #243056;
+    --text: #e6eaf5; --muted: #9aa5c4; --accent: #4fd1a5; --accent2: #6aa8ff;
+    --warn: #ffb547; --crit: #ff6b6b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  a { color: var(--accent2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: var(--mono); font-size: .9em; background: #0d142b; border: 1px solid var(--line); padding: .1em .4em; border-radius: 4px; }
+  pre { font-family: var(--mono); font-size: .88em; background: #0a0f1f; border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; overflow-x: auto; line-height: 1.5; }
+  pre .c { color: #6b7799; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 1.5rem; }
+
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(11,16,32,.85); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 58px; }
+  nav .logo { font-weight: 700; color: var(--text); display: flex; align-items: center; gap: .5rem; }
+  nav .logo span { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: pulse 2s infinite; }
+  nav ul { list-style: none; display: flex; gap: 1.4rem; margin: 0; padding: 0; font-size: .92rem; }
+  nav ul a { color: var(--muted); }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  header.hero { padding: 6rem 0 4.5rem; background: radial-gradient(ellipse at 70% 0%, rgba(106,168,255,.18), transparent 60%), radial-gradient(ellipse at 10% 30%, rgba(79,209,165,.12), transparent 55%); }
+  .hero h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); line-height: 1.1; margin: 0 0 1rem; letter-spacing: -.02em; }
+  .hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { font-size: 1.2rem; color: var(--muted); max-width: 680px; margin: 0 0 2rem; }
+  .btns { display: flex; gap: .8rem; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: .75rem 1.3rem; border-radius: 8px; font-weight: 600; border: 1px solid var(--line); color: var(--text); }
+  .btn.primary { background: var(--accent); color: #062018; border-color: var(--accent); }
+  .btn:hover { text-decoration: none; filter: brightness(1.1); }
+  .stack { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 2.5rem; }
+  .stack span { font-size: .82rem; padding: .3rem .7rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--bg2); }
+
+  section { padding: 4.5rem 0; border-top: 1px solid var(--line); }
+  section:nth-of-type(even) { background: var(--bg2); }
+  h2 { font-size: 2rem; margin: 0 0 .5rem; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 2.5rem; max-width: 720px; }
+
+  .grid { display: grid; gap: 1.2rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.4rem; }
+  .card h3 { margin: .2rem 0 .5rem; font-size: 1.1rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .95rem; }
+  .card .ico { font-size: 1.6rem; }
+
+  .diagram { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.5rem; overflow-x: auto; }
+  .diagram svg { width: 100%; min-width: 760px; height: auto; display: block; }
+  .diagram text { font-family: system-ui, sans-serif; fill: var(--text); }
+  .diagram .small { font-size: 11px; fill: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: .7rem .8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  .tablebox { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+
+  .tags { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .tag { font-family: var(--mono); font-size: .85rem; padding: .35rem .7rem; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
+  .tag.crit { border-color: rgba(255,107,107,.5); color: var(--crit); }
+  .tag.warn { border-color: rgba(255,181,71,.5); color: var(--warn); }
+
+  .slack { background: #1a1d21; border: 1px solid #2c2f33; border-radius: 12px; padding: 1.2rem 1.3rem; font-size: .93rem; max-width: 560px; }
+  .slack .who { font-weight: 700; } .slack .who small { color: #8b8f94; font-weight: 400; margin-left: .4rem; }
+  .slack .att { border-left: 4px solid var(--crit); padding: .3rem 0 .3rem .8rem; margin: .6rem 0; }
+  .slack .sbtns { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+  .slack .sbtns span { border: 1px solid #4a4d52; border-radius: 6px; padding: .25rem .6rem; font-size: .82rem; }
+  .slack .thread { color: #1d9bd1; font-size: .85rem; margin-top: .4rem; }
+  .two { display: grid; gap: 2rem; grid-template-columns: 1fr 1fr; align-items: start; }
+  @media (max-width: 820px) { .two { grid-template-columns: 1fr; } nav ul { display: none; } }
+
+  ul.check { list-style: none; padding: 0; margin: 0; }
+  ul.check li { padding: .45rem 0 .45rem 1.8rem; position: relative; color: var(--muted); }
+  ul.check li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  ul.check li b { color: var(--text); }
+
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+  ol.steps li { counter-increment: s; position: relative; padding: 0 0 1.4rem 3rem; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 2rem; height: 2rem; border-radius: 50%; background: var(--card); border: 1px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: .9rem; }
+  ol.steps h4 { margin: .15rem 0 .4rem; }
+
+  footer { padding: 2.5rem 0; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; text-align: center; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="logo" href="#"><span></span>monitorasir</a>
+    <ul>
+      <li><a href="#arquitectura">Arquitectura</a></li>
+      <li><a href="#funciones">Funciones</a></li>
+      <li><a href="#workflows">Automatización</a></li>
+      <li><a href="#slack">Slack</a></li>
+      <li><a href="#seguridad">Seguridad</a></li>
+      <li><a href="#instalacion">Instalación</a></li>
+    </ul>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>Monitorización de servidores<br>que <em>avisa, explica y se repara sola</em></h1>
+    <p class="lead">monitorasir vigila servidores, contenedores y webs, envía las alertas a Slack con botones de acción, las analiza con IA y corrige automáticamente los problemas más habituales. Todo con un único <code>docker compose up</code>.</p>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/alvarobr12/SysAdmin-Project">Ver en GitHub</a>
+      <a class="btn" href="#instalacion">Ponerlo en marcha</a>
+    </div>
+    <div class="stack">
+      <span>Prometheus</span><span>Grafana</span><span>Alertmanager</span><span>n8n</span><span>Slack (Socket Mode)</span><span>PostgreSQL</span><span>node-exporter</span><span>cAdvisor</span><span>blackbox-exporter</span><span>Claude (IA)</span><span>Docker Compose</span>
+    </div>
+  </div>
+</header>
+
+<section id="arquitectura">
+  <div class="wrap">
+    <h2>Arquitectura</h2>
+    <p class="sub">Los exportadores recogen métricas; Prometheus las evalúa contra las reglas de alerta; Alertmanager las agrupa y se las pasa a n8n, que decide qué hacer: avisar en Slack, pedir un diagnóstico a la IA, guardar la incidencia o reparar el problema.</p>
+    <div class="diagram">
+      <svg viewBox="0 0 980 400" role="img" aria-label="Diagrama de arquitectura">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6aa8ff"/></marker>
+          <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4fd1a5"/></marker>
+        </defs>
+        <g fill="#0d142b" stroke="#243056">
+          <rect x="10" y="20" width="190" height="360" rx="12"/>
+        </g>
+        <text x="105" y="45" text-anchor="middle" font-weight="700" font-size="13" fill="#9aa5c4">ORÍGENES</text>
+        <g stroke="#4fd1a5" fill="#151d38">
+          <rect x="25" y="65" width="160" height="62" rx="8"/>
+          <rect x="25" y="145" width="160" height="62" rx="8"/>
+          <rect x="25" y="225" width="160" height="62" rx="8"/>
+          <rect x="25" y="305" width="160" height="62" rx="8"/>
+        </g>
+        <text x="105" y="92" text-anchor="middle" font-size="14" font-weight="600">node-exporter</text>
+        <text x="105" y="111" text-anchor="middle" class="small">servidores + systemd</text>
+        <text x="105" y="172" text-anchor="middle" font-size="14" font-weight="600">cAdvisor</text>
+        <text x="105" y="191" text-anchor="middle" class="small">contenedores Docker</text>
+        <text x="105" y="252" text-anchor="middle" font-size="14" font-weight="600">blackbox-exporter</text>
+        <text x="105" y="271" text-anchor="middle" class="small">HTTP · SSL · TCP · ping</text>
+        <text x="105" y="332" text-anchor="middle" font-size="14" font-weight="600">Servidores remotos</text>
+        <text x="105" y="351" text-anchor="middle" class="small">node_exporter instalado</text>
+
+        <g stroke="#6aa8ff" fill="#151d38">
+          <rect x="265" y="150" width="150" height="90" rx="10"/>
+          <rect x="265" y="20" width="150" height="70" rx="10"/>
+          <rect x="475" y="150" width="150" height="90" rx="10"/>
+        </g>
+        <text x="340" y="188" text-anchor="middle" font-size="15" font-weight="700">Prometheus</text>
+        <text x="340" y="208" text-anchor="middle" class="small">métricas 40 días</text>
+        <text x="340" y="224" text-anchor="middle" class="small">10 reglas de alerta</text>
+        <text x="340" y="52" text-anchor="middle" font-size="15" font-weight="700">Grafana</text>
+        <text x="340" y="72" text-anchor="middle" class="small">3 dashboards</text>
+        <text x="550" y="188" text-anchor="middle" font-size="15" font-weight="700">Alertmanager</text>
+        <text x="550" y="208" text-anchor="middle" class="small">agrupa · silencios</text>
+
+        <g stroke="#4fd1a5" fill="#123028" stroke-width="1.5">
+          <rect x="690" y="140" width="150" height="110" rx="12"/>
+        </g>
+        <text x="765" y="182" text-anchor="middle" font-size="17" font-weight="700">n8n</text>
+        <text x="765" y="203" text-anchor="middle" class="small">6 workflows</text>
+        <text x="765" y="220" text-anchor="middle" class="small">decide y actúa</text>
+
+        <g stroke="#243056" fill="#151d38">
+          <rect x="880" y="30" width="90" height="56" rx="8"/>
+          <rect x="880" y="112" width="90" height="56" rx="8"/>
+          <rect x="880" y="194" width="90" height="56" rx="8"/>
+          <rect x="880" y="276" width="90" height="56" rx="8"/>
+        </g>
+        <text x="925" y="63" text-anchor="middle" font-size="13" font-weight="600">Slack</text>
+        <text x="925" y="145" text-anchor="middle" font-size="13" font-weight="600">IA (Claude)</text>
+        <text x="925" y="220" text-anchor="middle" font-size="13" font-weight="600">PostgreSQL</text>
+        <text x="925" y="236" text-anchor="middle" class="small">incidencias</text>
+        <text x="925" y="302" text-anchor="middle" font-size="13" font-weight="600">Reparación</text>
+        <text x="925" y="318" text-anchor="middle" class="small">Docker · SSH</text>
+
+        <g stroke="#6aa8ff" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+          <path d="M185,96 C230,96 230,180 263,182"/>
+          <path d="M185,176 L263,190"/>
+          <path d="M185,256 C230,256 230,205 263,200"/>
+          <path d="M185,336 C235,336 235,220 263,214"/>
+          <path d="M340,148 L340,92"/>
+          <path d="M415,195 L473,195"/>
+          <path d="M625,195 L688,195"/>
+        </g>
+        <g stroke="#4fd1a5" stroke-width="1.6" fill="none" marker-end="url(#ag)">
+          <path d="M840,170 C860,170 860,58 878,58"/>
+          <path d="M840,185 C860,185 860,140 878,140"/>
+          <path d="M840,210 C860,210 860,222 878,222"/>
+          <path d="M840,230 C860,230 860,304 878,304"/>
+        </g>
+        <path d="M878,70 C800,110 650,90 625,170" stroke="#9aa5c4" stroke-dasharray="4 4" stroke-width="1.3" fill="none" marker-end="url(#ar)"/>
+        <text x="760" y="104" text-anchor="middle" class="small">botones · /monitor (silenciar)</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section id="funciones">
+  <div class="wrap">
+    <h2>Qué hace</h2>
+    <p class="sub">Más que gráficas: un ciclo completo de detección, aviso, diagnóstico y reparación.</p>
+    <div class="grid">
+      <div class="card"><div class="ico">📊</div><h3>Dashboards</h3><p>Grafana con tres paneles listos: <b>Servidores</b>, <b>Webs y servicios</b> e <b>Histórico de incidencias</b>.</p></div>
+      <div class="card"><div class="ico">🔔</div><h3>Alertas en Slack</h3><p>Críticas a <code>#alertas-criticas</code> con @channel, avisos a <code>#alertas</code>. Repeticiones y resolución en el hilo; al resolverse se tacha el mensaje.</p></div>
+      <div class="card"><div class="ico">🤖</div><h3>Diagnóstico con IA</h3><p>Claude analiza las alertas críticas y responde en el hilo: <i>qué pasa, causa probable y qué hacer</i>.</p></div>
+      <div class="card"><div class="ico">🛠️</div><h3>Auto-reparación</h3><p>Disco lleno → limpieza de Docker, logs o caché. Servicio caído → <code>systemctl restart</code>. Contenedor <i>unhealthy</i> → reinicio.</p></div>
+      <div class="card"><div class="ico">🌐</div><h3>Webs y certificados</h3><p>Comprueba disponibilidad HTTP, tiempo de respuesta, puertos TCP, ping y caducidad de certificados SSL.</p></div>
+      <div class="card"><div class="ico">📈</div><h3>Informes</h3><p>Diario a las 08:00 y mensual con disponibilidad frente al objetivo del 99,9&nbsp;%, MTTR y valoración de la IA.</p></div>
+      <div class="card"><div class="ico">⏫</div><h3>Escalado</h3><p>Si una crítica sigue sin resolver ni silenciar pasado un tiempo, se re-avisa con un botón «Me encargo».</p></div>
+      <div class="card"><div class="ico">🗄️</div><h3>Histórico</h3><p>Cada incidencia y cada acción quedan guardadas en PostgreSQL para estadísticas e informes.</p></div>
+    </div>
+
+    <h3 style="margin:3rem 0 1rem">Reglas de alerta</h3>
+    <div class="tags">
+      <span class="tag crit">ServidorCaido</span><span class="tag warn">CPUAlta</span><span class="tag warn">MemoriaAlta</span><span class="tag warn">DiscoCasiLleno</span><span class="tag warn">CargaAlta</span><span class="tag crit">ServicioCaido</span><span class="tag crit">WebCaida</span><span class="tag warn">WebLenta</span><span class="tag warn">CertificadoSSLCaduca</span><span class="tag crit">CertificadoSSLCaducado</span>
+    </div>
+  </div>
+</section>
+
+<section id="workflows">
+  <div class="wrap">
+    <h2>Automatización con n8n</h2>
+    <p class="sub">Seis workflows, generados por código (<code>scripts/generar-workflows.py</code>) e importados automáticamente.</p>
+    <div class="tablebox">
+      <table>
+        <thead><tr><th>#</th><th>Workflow</th><th>Qué hace</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Alertas → Slack</td><td>Envía cada alerta al canal adecuado con botones (silenciar 1 h / 24 h, analizar con IA, reiniciar servicio, limpiar disco), guarda la incidencia, lanza la auto-reparación y el análisis de IA.</td></tr>
+          <tr><td>2</td><td>Escalado</td><td>Re-avisa las críticas que siguen abiertas tras <code>ESCALADO_MINUTOS</code>.</td></tr>
+          <tr><td>3</td><td>Auto-reparación de contenedores</td><td>Reinicia contenedores caídos o <i>unhealthy</i> (máx. 3/hora; después pide ayuda).</td></tr>
+          <tr><td>4</td><td>Informe diario</td><td>Servidores, webs, incidencias, discos que se llenarán, certificados próximos a caducar y top de contenedores.</td></tr>
+          <tr><td>5</td><td>Slack interactivo</td><td>Recibe botones y el comando <code>/monitor</code>, verifica la firma de Slack y ejecuta la acción.</td></tr>
+          <tr><td>6</td><td>Informe mensual</td><td>Disponibilidad por servidor y web, incidencias, MTTR, acciones realizadas y valoración de la IA.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="slack">
+  <div class="wrap">
+    <h2>Operar desde Slack</h2>
+    <p class="sub">El equipo no necesita abrir ningún panel para reaccionar: todo se gestiona desde el propio canal.</p>
+    <div class="two">
+      <div class="slack">
+        <div class="who">monitorasir <small>APP · 03:12</small></div>
+        <div>@channel</div>
+        <div class="att">
+          <b>🔴 Servicio nginx caído en web-01</b><br>
+          <span style="color:#b9bbbe">nginx.service no está activo desde hace 1 minuto.</span>
+        </div>
+        <div class="sbtns"><span>🔕 Silenciar 1 h</span><span>🔕 24 h</span><span>🤖 Analizar con IA</span><span>🔄 Reiniciar servicio</span></div>
+        <div class="thread">2 respuestas · 🔧 Reiniciado automáticamente · ✅ Resuelto</div>
+      </div>
+      <div>
+        <h3 style="margin-top:0">Comando <code>/monitor</code></h3>
+        <pre>/monitor estado [servidor]
+/monitor cpu | ram | disco
+/monitor alertas | webs
+/monitor incidencias [días]
+/monitor silenciar &lt;alerta&gt; [servidor] [horas]
+/monitor reiniciar &lt;servidor&gt; &lt;servicio&gt;
+/monitor informe
+/monitor ia &lt;pregunta&gt;</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="seguridad">
+  <div class="wrap">
+    <h2>Seguridad</h2>
+    <p class="sub">Diseñado para no abrir puertas: la automatización solo puede hacer lo que se le permite explícitamente.</p>
+    <ul class="check">
+      <li><b>Nada expuesto a internet.</b> Slack se conecta por Socket Mode (conexión saliente).</li>
+      <li><b>Peticiones firmadas.</b> Cada petición de Slack se verifica con HMAC; las falsas se rechazan.</li>
+      <li><b>Docker con permisos mínimos.</b> n8n pasa por <code>docker-socket-proxy</code>: puede listar, reiniciar y limpiar, pero nunca borrar contenedores ni volúmenes.</li>
+      <li><b>sudo limitado por SSH.</b> En cada servidor el usuario <code>monitorasir</code> solo puede reiniciar los servicios vigilados y liberar espacio de logs y caché.</li>
+      <li><b>Secretos fuera del repositorio.</b> <code>.env</code> y la clave SSH están en <code>.gitignore</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="instalacion">
+  <div class="wrap">
+    <h2>Puesta en marcha</h2>
+    <p class="sub">Solo hace falta Docker. La guía completa está en el <a href="https://github.com/alvarobr12/SysAdmin-Project#readme">README</a>.</p>
+    <ol class="steps">
+      <li><h4>Arrancar el stack</h4>
+<pre>git clone https://github.com/alvarobr12/SysAdmin-Project.git
+cd SysAdmin-Project
+<span class="c"># crea .env con los tokens de Slack y la clave de IA</span>
+docker compose up -d
+bash scripts/importar-workflows.sh</pre></li>
+      <li><h4>Conectar Slack</h4><p style="color:var(--muted);margin:0">Crea los canales <code>#alertas</code> y <code>#alertas-criticas</code>, carga <code>slack/manifest.yml</code> en tu app de Slack y añade los tokens <code>xoxb-</code> y <code>xapp-</code> al <code>.env</code>.</p></li>
+      <li><h4>Añadir servidores</h4>
+<pre>scp scripts/instalar-node-exporter.sh ssh/id_ed25519.pub usuario@SERVIDOR:
+ssh usuario@SERVIDOR 'sudo SERVICIOS="nginx mysql" PROMETHEUS_IP=&lt;IP&gt; bash instalar-node-exporter.sh id_ed25519.pub'</pre>
+        <p style="color:var(--muted);margin:0">Y añádelo en <code>prometheus/targets/servidores.yml</code> (se recarga solo).</p></li>
+      <li><h4>Añadir webs</h4><p style="color:var(--muted);margin:0">Edita <code>prometheus/webs/webs.yml</code> con módulos <code>http_2xx</code>, <code>tcp_connect</code> o <code>icmp</code>.</p></li>
+    </ol>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">monitorasir · Proyecto de Administración de Sistemas · <a href="https://github.com/alvarobr12/SysAdmin-Project">github.com/alvarobr12/SysAdmin-Project</a></div>
+</footer>
+
+</body>
+</html>
